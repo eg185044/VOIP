@@ -1,5 +1,7 @@
 # VOIP — Trust Mesh
 
+> **In plain English:** This project puts one smart traffic cop in front of a company's phone system: every incoming call gets checked in real time for "is this a real, trustworthy caller?" (spoofed numbers, hacked accounts, etc.) and "is there a healthy path to deliver it?" at the same time, instead of those being two separate systems that each have blind spots. If a call looks fake, it gets blocked or challenged — but every other legitimate call keeps working undisturbed; and if a server, provider, or even a whole SBC leg goes down (attack, outage, whatever), calls automatically reroute to a healthy backup in under a second with no dropped calls and no manual fix. It's not just a design on paper — it's working code (tested and proven) that we can hand to a customer and deploy on OpenShift/Kubernetes today.
+
 **A single control-plane sidecar that solves VoIP's two hardest problems at once: keeping calls alive under attack, and proving a call is real.**
 
 Most VoIP security treats **availability** (DDoS, outages) and **trust** (spoofing, deepfakes, fraud) as separate projects — one team buys DDoS scrubbing, another team buys STIR/SHAKEN. That split is the actual vulnerability: an attacker only needs to beat whichever control is weaker, and a "secure but down" call is exactly as useless as a "reachable but fake" call.
