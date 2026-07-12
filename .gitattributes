@@ -1,0 +1,6 @@
+# Force LF line endings for shell scripts regardless of the cloning
+# machine's git config (core.autocrlf). A CRLF shebang line
+# (`#!/bin/sh\r`) is not a valid interpreter path in a Linux container -
+# sbc/rtpengine/entrypoint.sh breaks with "exec /entrypoint.sh: no such
+# file or directory" on a fresh Windows clone without this.
+*.sh text eol=lf
