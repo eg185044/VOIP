@@ -1,0 +1,7 @@
+# setid uri flags priority attrs
+# One set (1) holding both SBC legs across providers/clusters. ds_select_dst
+# with the failover flag (4) means Kamailio automatically tries the next
+# entry in the set if the first doesn't answer - no re-dial, no cold start,
+# because both legs are already being OPTIONS-pinged (see kamailio.cfg).
+1 sip:sbc-leg-a:5060 0 0 leg=leg-a;cloud=cloud-a
+1 sip:sbc-leg-b:5060 0 0 leg=leg-b;cloud=cloud-b

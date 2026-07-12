@@ -1,0 +1,61 @@
+{{- if .Values.networkAttachments.enabled }}
+# Multus NetworkAttachmentDefinitions for the per-plane isolation described
+# in docs/ARCHITECTURE.md: net1 = SIP signaling, net2 = RTP media,
+# net3 = carrier-facing/SR-IOV. Requires Multus (and, for net3, the SR-IOV
+# device plugin) already installed on the cluster.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.networkAttachments.net1.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "{{ .Values.networkAttachments.net1.type }}",
+      "master": "{{ .Values.networkAttachments.net1.master }}",
+      "mode": "bridge",
+      "ipam": {
+        "type": "whereabouts",
+        "range": "{{ .Values.networkAttachments.net1.subnet }}"
+      }
+    }
+---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.networkAttachments.net2.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "{{ .Values.networkAttachments.net2.type }}",
+      "master": "{{ .Values.networkAttachments.net2.master }}",
+      "mode": "bridge",
+      "ipam": {
+        "type": "whereabouts",
+        "range": "{{ .Values.networkAttachments.net2.subnet }}"
+      }
+    }
+---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.networkAttachments.net3.name }}
+  namespace: {{ .Values.namespace }}
+  annotations:
+    k8s.v1.cni.cncf.io/resourceName: {{ .Values.networkAttachments.net3.resourceName }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "sriov"
+    }
+{{- end }}

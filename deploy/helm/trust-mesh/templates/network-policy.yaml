@@ -1,0 +1,160 @@
+{{- if .Values.networkPolicy.enabled }}
+# Baseline policy for the primary (management) plane - default-deny plus
+# explicit allows, matching the "eth0 / OVN-Kubernetes: default-deny
+# policy, RBAC, API auth only" row of docs/ARCHITECTURE.md's isolation
+# table. The net1/net2/net3 separation itself is enforced by the Multus
+# NetworkAttachmentDefinitions (network-attachments.yaml) and, for net3,
+# SR-IOV VLAN/physical ACLs outside the cluster - a NetworkPolicy object
+# cannot express that part.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to: []
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-external-sip-to-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: trust-mesh-ingress }
+  policyTypes: ["Ingress"]
+  ingress:
+    # Callers and carriers reach the ingress from outside the cluster via
+    # the LoadBalancer/NLB Service - restrict further with your cloud
+    # provider's security groups / provider allowlists (see
+    # docs/ARCHITECTURE.md "net1: provider allowlists").
+    - ports:
+        - { protocol: UDP, port: 5060 }
+        - { protocol: TCP, port: 5060 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-risk-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: risk-engine }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: trust-mesh-ingress } }
+        - podSelector: { matchLabels: { app: sbc-leg-a } }
+        - podSelector: { matchLabels: { app: sbc-leg-b } }
+      ports:
+        - { protocol: TCP, port: {{ .Values.riskEngine.port }} }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-egress-to-legs
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: ["sbc-leg-a", "sbc-leg-b"] }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: trust-mesh-ingress } }
+      ports:
+        - { protocol: UDP, port: 5060 }
+        - { protocol: TCP, port: 5060 }
+  egress:
+    # Risk Engine revalidation calls.
+    - to:
+        - podSelector: { matchLabels: { app: risk-engine } }
+      ports:
+        - { protocol: TCP, port: {{ .Values.riskEngine.port }} }
+    # This leg's RTPengine sidecar service.
+    - to:
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: ["rtpengine-leg-a", "rtpengine-leg-b"] }] }
+      ports:
+        - { protocol: UDP, port: 2223 }
+    # Upstream carrier SIP trunks: no open-internet reachability
+    # requirement here beyond the carrier IPs themselves - scope this
+    # down to your providers' actual ranges once known
+    # (docs/ARCHITECTURE.md "net3: VLAN/physical ACLs, dedicated firewalling").
+    - to: []
+      ports:
+        - { protocol: UDP, port: 5060 }
+        - { protocol: TCP, port: 5060 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-to-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: trust-mesh-ingress }
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: risk-engine } }
+      ports:
+        - { protocol: TCP, port: {{ .Values.riskEngine.port }} }
+    - to:
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: ["sbc-leg-a", "sbc-leg-b"] }] }
+      ports:
+        - { protocol: UDP, port: 5060 }
+        - { protocol: TCP, port: 5060 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-legs-to-rtpengine
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: ["rtpengine-leg-a", "rtpengine-leg-b"] }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: ["sbc-leg-a", "sbc-leg-b"] }] }
+      ports:
+        - { protocol: UDP, port: 2223 }
+  egress:
+    # RTP media itself: dynamic, SBC-controlled pinholes rather than a
+    # fixed port list (docs/ARCHITECTURE.md "net2: dynamic SBC-controlled
+    # pinholes, expected IP/port validation, no open Internet"). A plain
+    # NetworkPolicy can't express "pinhole per active call," so this is
+    # deliberately left open at the cluster-policy layer and enforced by
+    # RTPengine itself plus the net2 Multus attachment's own ACLs instead.
+    - to: []
+{{- end }}

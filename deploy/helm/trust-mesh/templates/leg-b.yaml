@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sbc-leg-b-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+data:
+  kamailio.cfg: {{ .Files.Get "files/leg-b/kamailio.cfg" | quote }}
+  dispatcher.list: |
+    {{- range .Values.legB.carriers }}
+    1 {{ .uri }} 0 {{ .priority }} provider={{ .uri }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sbc-leg-b
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: sbc-leg-b
+    leg: {{ .Values.legB.name }}
+    cloud: {{ .Values.legB.cloud }}
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.legB.replicas }}
+  selector:
+    matchLabels:
+      app: sbc-leg-b
+  template:
+    metadata:
+      labels:
+        app: sbc-leg-b
+        cloud: {{ .Values.legB.cloud }}
+    spec:
+      containers:
+        - name: kamailio
+          image: {{ include "trust-mesh.image" (dict "root" $ "image" .Values.kamailio.image) }}
+          args: ["kamailio", "-DD", "-E", "-f", "/etc/kamailio/kamailio.cfg"]
+          ports:
+            - containerPort: 5060
+              protocol: UDP
+            - containerPort: 5060
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kamailio
+          resources:
+            {{- toYaml .Values.legB.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: sbc-leg-b-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sbc-leg-b
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: sbc-leg-b
+  ports:
+    - name: sip-udp
+      port: 5060
+      protocol: UDP
+    - name: sip-tcp
+      port: 5060
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sbc-leg-b
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: sbc-leg-b

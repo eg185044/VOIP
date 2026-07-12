@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trust-mesh-ingress-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+data:
+  kamailio.cfg: {{ .Files.Get "files/ingress/kamailio.cfg" | quote }}
+  dispatcher.list: {{ .Files.Get "files/ingress/dispatcher.list" | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trust-mesh-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: trust-mesh-ingress
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.ingress.replicas }}
+  selector:
+    matchLabels:
+      app: trust-mesh-ingress
+  template:
+    metadata:
+      labels:
+        app: trust-mesh-ingress
+    spec:
+      containers:
+        - name: kamailio
+          image: {{ include "trust-mesh.image" (dict "root" $ "image" .Values.kamailio.image) }}
+          args: ["kamailio", "-DD", "-E", "-f", "/etc/kamailio/kamailio.cfg"]
+          ports:
+            - containerPort: 5060
+              protocol: UDP
+            - containerPort: 5060
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kamailio
+          resources:
+            {{- toYaml .Values.ingress.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: trust-mesh-ingress-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sbc-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+  {{- with .Values.ingress.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.ingress.service.type }}
+  selector:
+    app: trust-mesh-ingress
+  ports:
+    - name: sip-udp
+      port: {{ .Values.ingress.service.sipPort }}
+      protocol: UDP
+      targetPort: 5060
+    - name: sip-tcp
+      port: {{ .Values.ingress.service.sipPort }}
+      protocol: TCP
+      targetPort: 5060

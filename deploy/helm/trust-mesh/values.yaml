@@ -1,0 +1,120 @@
+# Trust Mesh Helm chart values.
+#
+# This chart deploys the same Risk Engine + Kamailio ingress + SBC-leg
+# configs that are built and verified against docker-compose in this repo
+# (see docker-compose.yml and tests/run_validation_suite.sh). The mock
+# carriers and mock sip-client test harness used by that local demo are
+# NOT part of this chart - point legA.carriers / legB.carriers at your
+# real SIP trunk providers before deploying.
+
+namespace: trust-mesh
+
+image:
+  registry: ""            # e.g. "registry.example.com/trust-mesh" - left blank to build/push locally
+  pullPolicy: IfNotPresent
+  tag: "0.1.0"
+
+riskEngine:
+  image: risk-engine
+  replicas: 2
+  port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  env:
+    RISK_ALLOW_BELOW: "0.30"
+    RISK_REJECT_AT_OR_ABOVE: "0.70"
+    BEHAVIOR_WINDOW_SECONDS: "60"
+    BEHAVIOR_VELOCITY_THRESHOLD: "5"
+    PASSPORT_TTL_SECONDS: "30"
+  # HS256 shared secret is a demo stand-in (see risk-engine/app/passport.py).
+  # Override via --set-string or a separate Secret in a real deployment.
+  passportSigningSecret: "change-me-in-production"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercent: 70
+
+kamailio:
+  image: sbc-kamailio      # built from sbc/kamailio/Dockerfile with --build-arg LEG={ingress,leg-a,leg-b}
+
+rtpengine:
+  image: rtpengine
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+ingress:
+  replicas: 2
+  resources:
+    requests: { cpu: 200m, memory: 128Mi }
+    limits: { cpu: 1, memory: 256Mi }
+  service:
+    type: LoadBalancer
+    # Example annotation for an AWS Network Load Balancer - adjust for
+    # your cloud provider (this is the "nlb" in the architecture diagram).
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    sipPort: 5060
+
+# Each SBC leg is one pod (Kamailio + RTPengine sidecar, matching the
+# "SBC Pod" shape in docs/ARCHITECTURE.md), on its own cloud/cluster/zone
+# and its own upstream SIP trunk providers.
+legA:
+  name: leg-a
+  replicas: 1
+  cloud: cloud-a
+  resources:
+    requests: { cpu: 200m, memory: 128Mi }
+    limits: { cpu: 1, memory: 256Mi }
+  # Real SIP trunk providers for this leg. The shipped default points at
+  # placeholder hosts - override before deploying.
+  carriers:
+    - uri: "sip:carrier-a-primary.example.net:5060"
+      priority: 0
+    - uri: "sip:carrier-a-backup.example.net:5060"
+      priority: 0
+
+legB:
+  name: leg-b
+  replicas: 1
+  cloud: cloud-b
+  resources:
+    requests: { cpu: 200m, memory: 128Mi }
+    limits: { cpu: 1, memory: 256Mi }
+  carriers:
+    - uri: "sip:carrier-b-primary.example.net:5060"
+      priority: 0
+    - uri: "sip:carrier-b-backup.example.net:5060"
+      priority: 0
+
+# Multus NetworkAttachmentDefinitions for the per-interface isolation in
+# docs/ARCHITECTURE.md ("Network isolation on OpenShift"): net1 = SIP
+# signaling, net2 = RTP media, net3 = carrier-facing/SR-IOV. Requires
+# Multus (and, for net3, SR-IOV device plugin) already installed on the
+# cluster - disabled by default so the chart still deploys cleanly on a
+# plain Kubernetes cluster for the app-logic parts.
+networkAttachments:
+  enabled: false
+  net1:
+    name: sip-signaling
+    type: macvlan
+    master: eth1
+    subnet: "10.10.1.0/24"
+  net2:
+    name: rtp-media
+    type: macvlan
+    master: eth2
+    subnet: "10.10.2.0/24"
+  net3:
+    name: carrier-sriov
+    resourceName: intel.com/sriov_net_carrier
+
+# Baseline NetworkPolicies approximating the isolation table in
+# docs/ARCHITECTURE.md. Standard Kubernetes NetworkPolicy governs the
+# primary (management/eth0) plane; the net1/net2/net3 separation itself is
+# enforced by the Multus attachments above plus SR-IOV VLAN/physical ACLs
+# on net3, which live outside what a NetworkPolicy object can express.
+networkPolicy:
+  enabled: true

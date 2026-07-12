@@ -1,0 +1,80 @@
+# Local, single-host stand-in for the docs/ARCHITECTURE.md topology:
+# ingress (Risk Engine + Quorum Router) -> two independent SBC legs, each
+# with its own media relay and its own pair of upstream SIP trunk
+# providers. Everything here runs on one Docker bridge network for
+# simplicity - the OpenShift Helm chart in deploy/helm is what actually
+# separates these onto isolated interfaces/clusters.
+
+services:
+  risk-engine:
+    build: ./risk-engine
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    ports:
+      - "18080:8080"
+
+  carrier-a-primary:
+    build: ./sbc/mock-carrier
+    environment:
+      CARRIER_NAME: carrier-a-primary
+
+  carrier-a-backup:
+    build: ./sbc/mock-carrier
+    environment:
+      CARRIER_NAME: carrier-a-backup
+
+  carrier-b-primary:
+    build: ./sbc/mock-carrier
+    environment:
+      CARRIER_NAME: carrier-b-primary
+
+  carrier-b-backup:
+    build: ./sbc/mock-carrier
+    environment:
+      CARRIER_NAME: carrier-b-backup
+
+  rtpengine-leg-a:
+    build: ./sbc/rtpengine
+
+  rtpengine-leg-b:
+    build: ./sbc/rtpengine
+
+  sbc-leg-a:
+    build:
+      context: ./sbc/kamailio
+      args:
+        LEG: leg-a
+    depends_on:
+      - risk-engine
+      - rtpengine-leg-a
+      - carrier-a-primary
+      - carrier-a-backup
+
+  sbc-leg-b:
+    build:
+      context: ./sbc/kamailio
+      args:
+        LEG: leg-b
+    depends_on:
+      - risk-engine
+      - rtpengine-leg-b
+      - carrier-b-primary
+      - carrier-b-backup
+
+  sbc-ingress:
+    build:
+      context: ./sbc/kamailio
+      args:
+        LEG: ingress
+    depends_on:
+      - risk-engine
+      - sbc-leg-a
+      - sbc-leg-b
+    ports:
+      - "5060:5060/udp"
+
+  sip-client:
+    build: ./tests

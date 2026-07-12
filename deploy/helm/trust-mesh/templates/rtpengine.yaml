@@ -1,0 +1,46 @@
+{{- range $leg := list "leg-a" "leg-b" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtpengine-{{ $leg }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    app: rtpengine-{{ $leg }}
+    {{- include "trust-mesh.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rtpengine-{{ $leg }}
+  template:
+    metadata:
+      labels:
+        app: rtpengine-{{ $leg }}
+    spec:
+      containers:
+        - name: rtpengine
+          image: {{ include "trust-mesh.image" (dict "root" $ "image" $.Values.rtpengine.image) }}
+          ports:
+            - containerPort: 2223
+              protocol: UDP
+            - containerPort: 30000
+              protocol: UDP
+          resources:
+            {{- toYaml $.Values.rtpengine.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rtpengine-{{ $leg }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" $ | nindent 4 }}
+spec:
+  selector:
+    app: rtpengine-{{ $leg }}
+  ports:
+    - name: ng-control
+      port: 2223
+      protocol: UDP
+---
+{{- end }}

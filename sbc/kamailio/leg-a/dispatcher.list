@@ -1,0 +1,6 @@
+# setid uri flags priority attrs
+# Multiple SIP trunk providers for leg-a: if carrier-a-primary is down
+# (outage, DDoS, maintenance), traffic fails over to carrier-a-backup
+# without the call setup starting over.
+1 sip:carrier-a-primary:5080 0 0 provider=carrier-a-primary
+1 sip:carrier-a-backup:5080 0 0 provider=carrier-a-backup

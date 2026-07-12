@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sbc-leg-a-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+data:
+  # kamailio.cfg is the exact file verified by tests/run_validation_suite.sh
+  # against docker-compose (see scripts/sync-helm-configs.sh) - its logic
+  # doesn't change between demo and production, only the carriers it
+  # dispatches to (dispatcher.list, below) do.
+  kamailio.cfg: {{ .Files.Get "files/leg-a/kamailio.cfg" | quote }}
+  dispatcher.list: |
+    {{- range .Values.legA.carriers }}
+    1 {{ .uri }} 0 {{ .priority }} provider={{ .uri }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sbc-leg-a
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: sbc-leg-a
+    leg: {{ .Values.legA.name }}
+    cloud: {{ .Values.legA.cloud }}
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.legA.replicas }}
+  selector:
+    matchLabels:
+      app: sbc-leg-a
+  template:
+    metadata:
+      labels:
+        app: sbc-leg-a
+        cloud: {{ .Values.legA.cloud }}
+    spec:
+      containers:
+        - name: kamailio
+          image: {{ include "trust-mesh.image" (dict "root" $ "image" .Values.kamailio.image) }}
+          args: ["kamailio", "-DD", "-E", "-f", "/etc/kamailio/kamailio.cfg"]
+          ports:
+            - containerPort: 5060
+              protocol: UDP
+            - containerPort: 5060
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kamailio
+          resources:
+            {{- toYaml .Values.legA.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: sbc-leg-a-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sbc-leg-a
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: sbc-leg-a
+  ports:
+    - name: sip-udp
+      port: 5060
+      protocol: UDP
+    - name: sip-tcp
+      port: 5060
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sbc-leg-a
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: sbc-leg-a

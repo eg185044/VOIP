@@ -1,0 +1,9 @@
+apiVersion: v2
+name: trust-mesh
+description: >
+  Trust Mesh - unified DDoS-resilience and call-trust control plane for VoIP.
+  Deploys the Risk Engine, the Quorum Router ingress, and two independent
+  SBC legs (Kamailio + RTPengine) as described in docs/ARCHITECTURE.md.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

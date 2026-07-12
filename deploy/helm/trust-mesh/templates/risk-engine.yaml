@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: risk-engine-secrets
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  PASSPORT_SIGNING_SECRET: {{ .Values.riskEngine.passportSigningSecret | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: risk-engine
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.riskEngine.replicas }}
+  selector:
+    matchLabels:
+      app: risk-engine
+  template:
+    metadata:
+      labels:
+        app: risk-engine
+    spec:
+      containers:
+        - name: risk-engine
+          image: {{ include "trust-mesh.image" (dict "root" $ "image" .Values.riskEngine.image) }}
+          ports:
+            - containerPort: {{ .Values.riskEngine.port }}
+          envFrom:
+            - secretRef:
+                name: risk-engine-secrets
+          env:
+            {{- range $k, $v := .Values.riskEngine.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.riskEngine.port }} }
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.riskEngine.port }} }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.riskEngine.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: risk-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: risk-engine
+  ports:
+    - port: {{ .Values.riskEngine.port }}
+      targetPort: {{ .Values.riskEngine.port }}
+{{- if .Values.riskEngine.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: risk-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "trust-mesh.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: risk-engine
+  minReplicas: {{ .Values.riskEngine.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.riskEngine.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.riskEngine.autoscaling.targetCPUUtilizationPercent }}
+{{- end }}
